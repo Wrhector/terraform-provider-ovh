@@ -178,6 +178,16 @@ type CloudProjectInstanceResponseList struct {
 	Name string `json:"name"`
 }
 
+type CloudProjectInstanceMonthlyBilling struct {
+	Since  string `json:"since"`
+	Status string `json:"status"`
+}
+
+type CloudProjectInstanceLegacyResponse struct {
+	Id             string                              `json:"id"`
+	MonthlyBilling *CloudProjectInstanceMonthlyBilling `json:"monthlyBilling"`
+}
+
 func GetFlavorId(i interface{}) *Flavor {
 	if i == nil {
 		return nil

@@ -110,3 +110,11 @@ resource "ovh_cloud_project_instance" "instance" {
 ```
 
 * `create` - (Default 60m)
+
+## Import
+
+Instance in a public cloud project can be imported using the `service_name`, `region` and `id` of the instance, separated by "/" E.g.,
+
+```bash
+$ terraform import ovh_cloud_project_instance.my_instance service_name/region/id
+```

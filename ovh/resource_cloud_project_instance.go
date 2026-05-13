@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
@@ -17,6 +18,9 @@ func resourceCloudProjectInstance() *schema.Resource {
 		CreateContext: resourceCloudProjectInstanceCreate,
 		ReadContext:   resourceCloudProjectInstanceRead,
 		DeleteContext: resourceCloudProjectInstanceDelete,
+		Importer: &schema.ResourceImporter{
+			State: resourceCloudProjectInstanceImportState,
+		},
 
 		Timeouts: &schema.ResourceTimeout{
 			Create:  schema.DefaultTimeout(defaultCloudOperationTimeout),
@@ -475,13 +479,33 @@ func resourceCloudProjectInstanceRead(ctx context.Context, d *schema.ResourceDat
 		return diag.Errorf("Error calling Get %s:\n\t %q", endpoint, err)
 	}
 
+	if r.AvailabilityZone != "" {
+		d.Set("availability_zone", r.AvailabilityZone)
+	}
 	d.Set("flavor_id", r.FlavorId)
 	d.Set("flavor_name", r.FlavorName)
 	d.Set("image_id", r.ImageId)
+	d.Set("name", r.Name)
 	d.Set("region", r.Region)
 	d.Set("task_state", r.TaskState)
 	d.Set("status", r.Status)
 	d.Set("id", r.Id)
+
+	// The regional endpoint does not return the billing period, so query
+	// the legacy endpoint which exposes monthlyBilling (null => hourly).
+	legacyEndpoint := fmt.Sprintf("/cloud/project/%s/instance/%s",
+		url.PathEscape(serviceName),
+		url.PathEscape(id),
+	)
+	legacy := &CloudProjectInstanceLegacyResponse{}
+	if err := config.OVHClient.Get(legacyEndpoint, legacy); err != nil {
+		return diag.Errorf("Error calling Get %s:\n\t %q", legacyEndpoint, err)
+	}
+	if legacy.MonthlyBilling != nil {
+		d.Set("billing_period", "monthly")
+	} else {
+		d.Set("billing_period", "hourly")
+	}
 
 	addresses := make([]map[string]interface{}, 0, len(r.Addresses))
 	for _, add := range r.Addresses {
@@ -527,4 +551,24 @@ func resourceCloudProjectInstanceDelete(ctx context.Context, d *schema.ResourceD
 
 	log.Printf("[DEBUG] Deleted Public Cloud %s Instance %s", serviceName, id)
 	return nil
+}
+
+func resourceCloudProjectInstanceImportState(d *schema.ResourceData, meta interface{}) ([]*schema.ResourceData, error) {
+	givenID := d.Id()
+	splitID := strings.SplitN(givenID, "/", 3)
+	if len(splitID) != 3 {
+		return nil, fmt.Errorf("import ID is not service_name/region/instance_id formatted")
+	}
+	d.Set("service_name", splitID[0])
+	d.Set("region", splitID[1])
+	d.SetId(splitID[2])
+
+	log.Printf(
+		"[DEBUG] Will import ovh_cloud_project_instance with project %s, region %s, id %s",
+		d.Get("service_name"),
+		d.Get("region"),
+		d.Id(),
+	)
+
+	return []*schema.ResourceData{d}, nil
 }
